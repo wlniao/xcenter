@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Net.Http;
 using System.Reflection;
 using System.Text;
 using Wlniao.Serialization;
@@ -49,9 +50,9 @@ namespace Wlniao.XCenter
         internal static string XCenterApp = Wlniao.Config.GetSetting("XCenterApp");
         internal static string XCenterName = Wlniao.Config.GetConfigs("XCenterName");
         internal static string XCenterOwner = Wlniao.Config.GetSetting("XCenterOwner");
-        internal static string XCenterToken = Wlniao.Config.GetConfigs("XCenterToken");
+        internal static string XCenterToken = Wlniao.Config.GetSetting("XCenterToken");
         internal static string XCenterBrand = Wlniao.Config.GetConfigs("XCenterBrand");
-        internal static string XCenterDomain = Wlniao.Config.GetConfigs("XCenterDomain").Replace("https://", "").Replace("http://", "").Trim('/');
+        internal static string XCenterDomain = Wlniao.Config.GetSetting("XCenterDomain").Replace("https://", "").Replace("http://", "").Trim('/');
         private static string _XCenterApi = null;
         private static string _XCenterHost = null;
         private static string _XCenterSm4Key = null;
@@ -314,8 +315,7 @@ namespace Wlniao.XCenter
             try
             {
                 var stream = cvt.ToStream(System.Text.Encoding.UTF8.GetBytes(reqStr));
-                var handler = new System.Net.Http.HttpClientHandler();
-                handler.ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback;
+                var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback };
                 using (var client = new System.Net.Http.HttpClient(handler))
                 {
                     var reqest = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, XCenterHost + path);
@@ -411,8 +411,7 @@ namespace Wlniao.XCenter
             try
             {
                 var stream = cvt.ToStream(System.Text.Encoding.UTF8.GetBytes(reqStr));
-                var handler = new System.Net.Http.HttpClientHandler();
-                handler.ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback;
+                var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback };
                 using (var client = new System.Net.Http.HttpClient(handler))
                 {
                     var reqest = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, XCenterHost + path);

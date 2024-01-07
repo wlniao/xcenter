@@ -3,7 +3,7 @@
   <PropertyGroup>
     <Authors>XieChaoyi</Authors>
     <Nullable>enable</Nullable>
-    <Version>8.0.5-beta1</Version>
+    <Version>8.0.6-beta1</Version>
     <TargetFramework>net8.0</TargetFramework>
     <PackageId>Wlniao.XCenter</PackageId>
     <PackageTags>Wlniao;XCore;CoreCLR;XServer</PackageTags>
@@ -25,7 +25,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>False</IncludeSymbols>
     <EnableNETAnalyzers>False</EnableNETAnalyzers>
-    <NoWarn>CS8600,CS8601,CS8618,CS8625</NoWarn>
+    <NoWarn>CS8600,CS8601,CS8603,CS8618,CS8625</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -40,7 +40,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Wlniao.AspNetCore" Version="8.0.3" />
+    <PackageReference Include="Wlniao.AspNetCore" Version="8.0.5" />
   </ItemGroup>
 
 </Project>
