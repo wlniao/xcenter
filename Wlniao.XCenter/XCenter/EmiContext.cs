@@ -16,6 +16,9 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Unicode;
 using Newtonsoft.Json.Linq;
+using Wlniao.Serialization;
+using System.Text.Json.Serialization;
+using Microsoft.OpenApi.Extensions;
 
 namespace Wlniao.XCenter
 {
@@ -24,8 +27,10 @@ namespace Wlniao.XCenter
     /// </summary>
     public class EmiContext : Context
     {
-        private static string XCenterEmi = Wlniao.Config.GetConfigs("XCenterEmi");
-
+        /// <summary>
+        /// CDN服务地址
+        /// </summary>
+        public string cdn { get; set; }
         /// <summary>
         /// 是否支持Https
         /// </summary>
@@ -39,8 +44,17 @@ namespace Wlniao.XCenter
         /// </summary>
         public DateTime register { get; set; }
         /// <summary>
+        /// CDN服务地址
+        /// </summary>
+        public string apptoken { get; set; }
+        /// <summary>
+        /// 
+        /// </summary>
+        private static string XCenterEmi = Wlniao.Config.GetConfigs("XCenterEmi");
+        /// <summary>
         /// EMI服务器地址
         /// </summary>
+        [JsonIgnore]
         public string EmiHost
         {
             get
@@ -56,6 +70,46 @@ namespace Wlniao.XCenter
                 else
                 {
                     return "http://" + domain;
+                }
+            }
+            set
+            {
+                if (!string.IsNullOrEmpty(value))
+                {
+                    domain = value.Trim().Trim('/');
+                    if (domain.IndexOf("://") > 0)
+                    {
+                        domain = domain.Substring(domain.IndexOf("://") + 3);
+                    }
+                }
+            }
+        }
+        /// <summary>
+        /// CDN服务前缀
+        /// </summary>
+        [JsonIgnore]
+        public string CdnPrefix
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(cdn))
+                {
+                    return EmiHost;
+                }
+                else
+                {
+                    return cdn;
+                }
+            }
+            set
+            {
+                if (string.IsNullOrEmpty(value))
+                {
+                    cdn = "";
+                }
+                else
+                {
+                    cdn = value.Trim().TrimEnd('/');
                 }
             }
         }
@@ -76,12 +130,16 @@ namespace Wlniao.XCenter
                     name = ctx.name,
                     brand = ctx.brand,
                     owner = ctx.owner,
-                    token = ctx.token,
                     domain = ctx.domain,
                     message = ctx.message,
                     register = DateTime.MinValue,
+                    apptoken = string.IsNullOrEmpty(ctx.token) ? Context.XCenterAppToken : Encryptor.Md5Encryptor16(ctx.app + ":" + ctx.token).ToLower(),
                     https = true
                 };
+                //if (!string.IsNullOrEmpty(EmiDomain))
+                //{
+                //    emi.domain = EmiDomain;
+                //}
                 if (!string.IsNullOrEmpty(ctx.message))
                 {
                     emi.message = ctx.message;
@@ -92,11 +150,15 @@ namespace Wlniao.XCenter
                 }
                 else
                 {
-                    var check = emi.EmiGet<String>("app", "check", new KeyValuePair<string, string>("app", ctx.app));
+                    var check = emi.EmiGet<Dictionary<string, object>>("app", "check", new KeyValuePair<string, string>("app", ctx.app));
                     if (check.success || check.message == "install")
                     {
                         emi.install = true;
                         emi.register = DateTime.Now.AddMinutes(5);
+                        if (check.data != null)
+                        {
+                            emi.cdn = check.data.GetString("cdn");
+                        }
                         Cache.Set("emi_context_" + ctx.domain, emi, 600);
                     }
                     else if (check.success)
@@ -111,11 +173,11 @@ namespace Wlniao.XCenter
                     }
                     else if (check.message == "token not config")
                     {
-                        emi.message = "Token参数未配置，请先配置或注册";
+                        emi.message = "AppToken参数未配置，请先配置或注册";
                     }
                     else if (check.message.Contains("token error"))
                     {
-                        emi.message = "参数Token配置错误，请重新配置或注册";
+                        emi.message = "AppToken参数配置错误，请重新配置或注册";
                     }
                     else if (check.message == "request exception")
                     {
@@ -129,76 +191,7 @@ namespace Wlniao.XCenter
             }
             return emi;
         }
-        /// <summary>
-        /// 根据host生成一个EmiContext对象
-        /// </summary>
-        /// <param name="domain"></param>
-        /// <returns></returns>
-        public static EmiContext Load2(String domain)
-        {
-            var emi = Cache.Get<EmiContext>("emi_context_" + domain);
-            if (emi == null || !emi.install)
-            {
-                var ctx = Context.Load(domain);
-                emi = new EmiContext()
-                {
-                    app = ctx.app,
-                    name = ctx.name,
-                    brand = ctx.brand,
-                    owner = ctx.owner,
-                    token = ctx.token,
-                    domain = ctx.domain,
-                    message = ctx.message,
-                    register = DateTime.MinValue,
-                    https = true
-                };
-                if (!string.IsNullOrEmpty(ctx.message))
-                {
-                    emi.message = ctx.message;
-                }
-                else if (string.IsNullOrEmpty(ctx.app))
-                {
-                    emi.message = "参数XCenterApp未配置，请配置";
-                }
-                else
-                {
-                    var check = emi.EmiGet<String>("app", "check", new KeyValuePair<string, string>("app", ctx.app));
-                    if (check.success || check.message == "install")
-                    {
-                        emi.install = true;
-                        emi.register = DateTime.Now.AddMinutes(5);
-                        Cache.Set("emi_context_" + domain, emi, 600);
-                    }
-                    else if (check.success)
-                    {
-                        emi.install = false;
-                        emi.register = DateTime.MinValue;
-                        emi.message = "模块未安装，请先安装";
-                    }
-                    else if (check.message == "request is expired")
-                    {
-                        emi.message = "请求超时，请检查服务器时间是否同步";
-                    }
-                    else if (check.message == "token not config")
-                    {
-                        emi.message = "Token参数未配置，请先配置或注册";
-                    }
-                    else if (check.message.Contains("token error"))
-                    {
-                        emi.message = "参数Token配置错误，请重新配置或注册";
-                    }
-                    else if (check.message == "request exception")
-                    {
-                        emi.message = "Emi服务器链接失败，请确保服务器已启动并检查您填写的地址是否正确!";
-                    }
-                    else
-                    {
-                        emi.message = check.message;
-                    }
-                }
-            }
-            return emi;
-        }
+
         /// <summary>
         /// 生成访问连接
         /// </summary>
@@ -211,7 +204,7 @@ namespace Wlniao.XCenter
         {
             var url = ctx.EmiHost + "/" + controller + "/" + action;
             #region 处理接口基本参数及签名
-            if (!string.IsNullOrEmpty(ctx.token))
+            if (!string.IsNullOrEmpty(ctx.apptoken))
             {
                 kvList.Add(new KeyValuePair<String, String>("timespan", DateTools.GetUnix().ToString()));
                 kvList = kvList.OrderBy(o => o.Key).ToList();
@@ -223,7 +216,7 @@ namespace Wlniao.XCenter
                         values.Append(kv.Value);
                     }
                 }
-                values.Append(ctx.token);
+                values.Append(ctx.apptoken);
                 kvList.Add(new KeyValuePair<String, String>("sig", Wlniao.Encryptor.Md5Encryptor32(values.ToString())));
             }
             #endregion
@@ -360,7 +353,7 @@ namespace Wlniao.XCenter
                 var url = this.EmiHost + "/upload";
                 if (string.IsNullOrEmpty(ticket))
                 {
-                    url += ("?ticket=" + Encryptor.SM4EncryptECBToHex((XCore.NowUnix + 300).ToString(), this.token));
+                    url += ("?ticket=" + Encryptor.SM4EncryptECBToHex((XCore.NowUnix + 300).ToString(), this.apptoken));
                 }
                 else
                 {
@@ -512,31 +505,50 @@ namespace Wlniao.XCenter
         /// <param name="eid"></param>
         /// <param name="mobile"></param>
         /// <returns></returns>
+        public Models.Account GetAccount(String eid, string mobile = "")
+        {
+            var item = new Models.Account();
+            if (!string.IsNullOrEmpty(eid))
+            {
+                var data = Wlniao.Cache.Get<Dictionary<string, object>>("emi_" + this.owner + "_account_" + eid);
+                if (data == null || data.Count == 0)
+                {
+                    var rlt = EmiGet<Dictionary<string, object>>("app", "getaccount", new KeyValuePair<string, string>("sid", eid));
+                    if (rlt.success && rlt.data != null && rlt.data.ContainsKey("sid"))
+                    {
+                        data = rlt.data;
+                        Wlniao.Cache.Set("emi_" + this.owner + "_account_" + eid, data, 3600);
+                    }
+                }
+                if (data != null && data.Count > 0)
+                {
+                    item.sid = data.GetString("sid");
+                    item.name = data.GetString("name");
+                    item.account = data.GetString("account");
+                    item.position = data.GetString("position");
+                    item.telphone = data.GetString("telphone");
+                    item.jobnumber = data.GetString("jobnumber");
+                    item.wxopenid = data.GetString("wxopenid");
+                    item.wxuserid = data.GetString("wxuserid");
+                    item.dinguserid = data.GetString("dinguserid");
+                    item.department = data.GetString("department");
+                    item.avatar = data.GetString("avatar");
+                }
+            }
+            return item;
+        }
+
+        /// <summary>
+        /// 获取一个账号姓名昵称
+        /// </summary>
+        /// <param name="eid"></param>
+        /// <param name="mobile"></param>
+        /// <returns></returns>
         public String GetAccountName(String eid, string mobile = "")
         {
-            if (string.IsNullOrEmpty(eid))
-            {
-                return "";
-            }
-            var val = Wlniao.Cache.Get("emi_" + this.owner + "_accountname_" + eid);
-            if (string.IsNullOrEmpty(val))
-            {
-                var rlt = EmiGet<Dictionary<string, object>>("app", "getaccount", new KeyValuePair<string, string>("sid", eid));
-                if (rlt.success && rlt.data != null && rlt.data.ContainsKey("name"))
-                {
-                    val = rlt.data.GetString("name");
-                }
-                if (string.IsNullOrEmpty(val))
-                {
-                    val = mobile;
-                }
-                if (!string.IsNullOrEmpty(val))
-                {
-                    Wlniao.Cache.Set("emi_" + this.owner + "_accountname_" + eid, val, 3600);
-                }
-            }
-            return val;
+            return GetAccount(eid, mobile).name;
         }
+
         /// <summary>
         /// 检查用户权限
         /// </summary>

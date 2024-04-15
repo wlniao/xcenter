@@ -22,10 +22,6 @@ namespace Wlniao.XCenter
         /// </summary>
         public string wkey = "";
         /// <summary>
-        /// 来自Context
-        /// </summary>
-        private string token = "";
-        /// <summary>
         /// 过期时间
         /// </summary>
         public long ExpireTime { get; set; }
@@ -46,6 +42,10 @@ namespace Wlniao.XCenter
         /// </summary>
         public Dictionary<string, object> ExtData { get; set; }
         /// <summary>
+        /// Context
+        /// </summary>
+        private Context ctx = new Context();
+        /// <summary>
         /// 认证是否有效
         /// </summary>
         public bool IsValid
@@ -64,7 +64,7 @@ namespace Wlniao.XCenter
         /// </summary>
         public string Name { get; set; }
         /// <summary>
-        /// 用户姓名
+        /// 登录账号
         /// </summary>
         public string Account { get; set; }
         /// <summary>
@@ -76,11 +76,14 @@ namespace Wlniao.XCenter
         /// 通过Token生成Session
         /// </summary>
         /// <param name="ctx"></param>
-        public XSession(Context ctx)
+        public XSession(Context? ctx)
         {
-            this.token = ctx.token;
-            this.AppCode = ctx.app;
-            this.OwnerId = ctx.owner;
+            if (ctx != null)
+            {
+                this.ctx = ctx;
+                this.AppCode = ctx.app;
+                this.OwnerId = ctx.owner;
+            }
             this.ExtData = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         }
 
@@ -92,18 +95,39 @@ namespace Wlniao.XCenter
         public XSession(Context ctx, String ticket)
         {
             this.ExtData = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-            if (ctx != null && !string.IsNullOrEmpty(ticket) && !string.IsNullOrEmpty(ctx.token))
+            if (ctx != null && !string.IsNullOrEmpty(ticket))
             {
                 try
                 {
-                    this.token = ctx.token;
-                    var data = Encryptor.SM4DecryptECBFromHex(ticket, ctx.token).Split(',', StringSplitOptions.RemoveEmptyEntries);
+                    var emi = ctx as EmiContext;
+                    var apptoken = Context.XCenterAppToken + "";
+                    if (emi != null && !string.IsNullOrEmpty(emi.apptoken))
+                    {
+                        apptoken = emi.apptoken;
+                    }
+                    else if (string.IsNullOrEmpty(apptoken))
+                    {
+                        apptoken = Encryptor.Md5Encryptor16(ctx.app + ":" + ctx.token).ToLower();
+                    }
+                    var data = Encryptor.SM4DecryptECBFromHex(ticket, apptoken).Split(',', StringSplitOptions.RemoveEmptyEntries);
                     if (data.Length > 4)
                     {
                         this.ExpireTime = cvt.ToLong(data[0]);
                         this.AppCode = data[1];
                         this.OwnerId = data[2];
                         this.UserSid = data[3];
+                    }
+                    else
+                    {
+                        if (string.IsNullOrEmpty(ctx.message) && !string.IsNullOrEmpty(Context.XCenterApp) && !string.IsNullOrEmpty(Context.XCenterToken) && !string.IsNullOrEmpty(Context.XCenterOwner))
+                        {
+                            ctx.message = "程序配置错误，请检查XCenterToken相关配置";
+                            log.Error("程序配置错误，建议检查XCenterApp与XCenterToken是否匹配");
+                        }
+                        else
+                        {
+                            ctx.message = "";
+                        }
                     }
                     if (data.Length == 5)
                     {
@@ -190,7 +214,10 @@ namespace Wlniao.XCenter
                 var ext = System.Text.Json.JsonSerializer.Serialize(obj, new JsonSerializerOptions { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) });
                 plain += "," + UserSid + "," + strUtil.UTF8ToHexString(ext);
             }
-            return Encryptor.SM4EncryptECBToHex(plain, this.token);
+            var apptoken = string.IsNullOrEmpty(ctx.app) || string.IsNullOrEmpty(ctx.token)
+                ? Context.XCenterAppToken + ""
+                : Encryptor.Md5Encryptor16(ctx.app + ":" + ctx.token).ToLower();
+            return Encryptor.SM4EncryptECBToHex(plain, apptoken);
         }
     }
 }

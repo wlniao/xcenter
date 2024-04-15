@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Hosting;
+using Newtonsoft.Json.Linq;
 using Org.BouncyCastle.Utilities;
 using System;
 using System.Collections;
@@ -15,7 +16,7 @@ using static System.Net.Mime.MediaTypeNames;
 namespace Wlniao.XCenter
 {
     /// <summary>
-    /// 
+    /// XCenter接口访问工具
     /// </summary>
     public class Context
     {
@@ -51,28 +52,29 @@ namespace Wlniao.XCenter
         /// 
         /// </summary>
         public static string XCenterApp = Wlniao.Config.GetSetting("XCenterApp", XCore.WebNode);
+        internal static string XCenterAppToken = Wlniao.Config.GetConfigs("XCenterAppToken");
         internal static string XCenterName = Wlniao.Config.GetConfigs("XCenterName");
         internal static string XCenterOwner = Wlniao.Config.GetSetting("XCenterOwner");
         internal static string XCenterToken = Wlniao.Config.GetSetting("XCenterToken");
         internal static string XCenterBrand = Wlniao.Config.GetConfigs("XCenterBrand");
-        internal static string XCenterDomain = Wlniao.Config.GetSetting("XCenterDomain").Replace("https://", "").Replace("http://", "").Trim('/');
-        private static string _XCenterHost = null;
+        internal static string XCenterDomain = Wlniao.Config.GetSetting("XCenterDomain").ToLower().Replace("https://", "").Replace("http://", "").Trim('/');
+        private static string _AuthifyHost = null;
         private static string _XCenterSm4Key = null;
         private static string _XCenterCertSn = null;
         private static byte[] _XCenterPrivkey = null;
         private static byte[] _XCenterPublicKey = null;
         /// <summary>
-        /// XCenter认证服务器地址
+        /// Authify认证服务器地址
         /// </summary>
-        public static string XCenterHost
+        public static string AuthifyHost
         {
             get
             {
-                if (_XCenterHost == null)
+                if (_AuthifyHost == null)
                 {
-                    _XCenterHost = Wlniao.Config.GetConfigs("XCenterHost", "https://authify.cn");
+                    _AuthifyHost = Wlniao.Config.GetConfigs("AuthifyHost", "https://authify.cn");
                 }
-                return _XCenterHost;
+                return _AuthifyHost;
             }
         }
         /// <summary>
@@ -157,30 +159,26 @@ namespace Wlniao.XCenter
             var ctx = new Context { owner = ownerId.ToString(), token = XCenterToken, app = XCenterApp };
             try
             {
-                var res = AppData<Dictionary<string, object>>("/app/getapp_byowner", new { owner = ctx.owner });
+                var res = AppData<Dictionary<string, object>>("/app/getapp_byowner", new { owner = ctx.owner, app = XCenterApp });
                 if (res.success)
                 {
                     ctx.app = res.data.GetString("app");
                     ctx.name = res.data.GetString("name");
                     ctx.brand = res.data.GetString("brand");
-                    ctx.token = res.data.GetString("token");
                     ctx.domain = res.data.GetString("domain");
                     try
                     {
-                        var sm2token = Wlniao.Encryptor.SM2DecryptByPrivateKey(Wlniao.Crypto.Helper.Decode(res.data.GetString("sm2token")), XCenterPrivkey);
-                        if (!string.IsNullOrEmpty(sm2token))
+                        if (string.IsNullOrEmpty(ctx.token) && XCenterPrivkey.Length > 0)
                         {
-                            ctx.token = sm2token;
+                            var sm2token = Wlniao.Encryptor.SM2DecryptByPrivateKey(Wlniao.Crypto.Helper.Decode(res.data.GetString("sm2token")), XCenterPrivkey);
+                            if (!string.IsNullOrEmpty(sm2token))
+                            {
+                                ctx.token = sm2token;
+                            }
                         }
                         Wlniao.Cache.Set("ctx_" + ctx.domain, ctx, 300);
                     }
-                    catch
-                    {
-                        if (string.IsNullOrEmpty(ctx.token))
-                        {
-                            ctx.message = "XCenterToken加载失败";
-                        }
-                    }
+                    catch { }
                 }
                 else
                 {
@@ -208,46 +206,49 @@ namespace Wlniao.XCenter
             {
                 return new Context { message = "当前域名无效，请重新指定" };
             }
-            else if (string.IsNullOrEmpty(XCenterApp) || string.IsNullOrEmpty(XCenterOwner) || XCenterOwner.Length != 9)
+            else if (string.IsNullOrEmpty(XCenterApp) || string.IsNullOrEmpty(XCenterOwner) || XCenterOwner.Length != 9 || (string.IsNullOrEmpty(XCenterToken) && string.IsNullOrEmpty(XCenterAppToken)))
             {
                 //需要使用公钥从服务器上加载应用信息
                 var ctx = new Context { domain = domain, token = XCenterToken, app = XCenterApp };
                 try
                 {
-                    var res = AppData<Dictionary<string, object>>("/app/getapp_bydomain", new { domain = ctx.domain });
-                    if (res.success)
+                    if (string.IsNullOrEmpty(XCenterCertSn) || XCenterPublicKey == null || XCenterPublicKey.Length < 20)
                     {
-                        ctx.app = res.data.GetString("app");
-                        ctx.name = res.data.GetString("name");
-                        ctx.brand = res.data.GetString("brand");
-                        ctx.owner = res.data.GetString("owner");
-                        if (string.IsNullOrEmpty(ctx.app))
-                        {
-                            ctx.app = XCenterApp;
-                        }
-                        if (string.IsNullOrEmpty(ctx.token) && XCenterPrivkey.Length > 0)
-                        {
-                            try
-                            {
-                                //尝试通过私钥还原XCenter分发的应用密钥（Saas多租户模式）
-                                var sm2token = Wlniao.Encryptor.SM2DecryptByPrivateKey(Wlniao.Crypto.Helper.Decode(res.data.GetString("sm2token")), XCenterPrivkey);
-                                if (!string.IsNullOrEmpty(sm2token))
-                                {
-                                    ctx.token = sm2token;
-                                }
-                            }
-                            catch
-                            {
-                                if (string.IsNullOrEmpty(ctx.token))
-                                {
-                                    ctx.message = "XCenterToken加载失败";
-                                }
-                            }
-                        }
+                        ctx.message = "程序配置错误，请检查XCenter相关配置";
+                        log.Error("XCenterApp/XCenterOwner/XCenterAppToken 或 XCenterCertSn/XCenterPublicKey 至少需要配置一项");
                     }
                     else
                     {
-                        ctx.message = res.message;
+                        var res = AppData<Dictionary<string, object>>("/app/getapp_bydomain", new { domain = ctx.domain, app = XCenterApp });
+                        if (res.success)
+                        {
+                            ctx.app = res.data.GetString("app");
+                            ctx.name = res.data.GetString("name");
+                            ctx.brand = res.data.GetString("brand");
+                            ctx.owner = res.data.GetString("owner");
+                            if (string.IsNullOrEmpty(ctx.app))
+                            {
+                                ctx.app = XCenterApp;
+                            }
+                            try
+                            {
+                                if (string.IsNullOrEmpty(ctx.token) && XCenterPrivkey.Length > 0)
+                                {
+                                    //尝试通过私钥还原XCenter分发的应用密钥（Saas多租户模式）
+                                    var sm2token = Wlniao.Encryptor.SM2DecryptByPrivateKey(Wlniao.Crypto.Helper.Decode(res.data.GetString("sm2token")), XCenterPrivkey);
+                                    if (!string.IsNullOrEmpty(sm2token))
+                                    {
+                                        ctx.token = sm2token;
+                                    }
+                                    Wlniao.Cache.Set("ctx_" + ctx.domain, ctx, 300);
+                                }
+                            }
+                            catch { }
+                        }
+                        else
+                        {
+                            ctx.message = res.message;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -297,12 +298,12 @@ namespace Wlniao.XCenter
             var plainData = Wlniao.Json.ToString(data);
             var encdata = Wlniao.Encryptor.SM4EncryptECBToHex(plainData, token);
             var sm2token = Wlniao.Encryptor.SM2EncryptByPublicKey(ASCIIEncoding.ASCII.GetBytes(token), XCenterPublicKey);
-            var sign = Wlniao.Encryptor.SM3Encrypt(encdata + now);
+            var sign = Wlniao.Encryptor.SM3Encrypt(encdata + now + token);
             var resStr = "";
             var reqStr = Wlniao.Json.ToString(new { sn = XCenterCertSn, token = sm2token, timestamp = now, data = encdata, sign });
             if (log.LogLevel <= Wlniao.Log.LogLevel.Information)
             {
-                log.Topic("authify", "msgid:" + msgid + ", " + XCenterHost + path + "\n >>> " + reqStr);
+                log.Topic("authify", "msgid:" + msgid + ", " + AuthifyHost + path + "\n >>> " + reqStr);
             }
             try
             {
@@ -310,7 +311,7 @@ namespace Wlniao.XCenter
                 var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback };
                 using (var client = new System.Net.Http.HttpClient(handler))
                 {
-                    var reqest = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, XCenterHost + path);
+                    var reqest = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, AuthifyHost + path);
                     reqest.Headers.Date = DateTime.Now;
                     reqest.Content = new System.Net.Http.StreamContent(stream);
                     reqest.Content.Headers.Add("Content-Type", "application/json");
@@ -427,102 +428,112 @@ namespace Wlniao.XCenter
         /// <returns></returns>
         public Wlniao.ApiResult<T> ApiData<T>(String path, Object data)
         {
-            var now = Wlniao.XCore.NowUnix.ToString();
             var rlt = new Wlniao.ApiResult<T>();
-            var utime = "";
-            var start = DateTime.Now;
-            var msgid = strUtil.CreateLongId();
-            var plainData = Wlniao.Json.ToString(data);
-            var encdata = Wlniao.Encryptor.SM4EncryptECBToHex(plainData, token);
-            var sign = Wlniao.Encryptor.SM3Encrypt(owner + app + encdata + now + token);
-            var resStr = "";
-            var reqStr = Wlniao.Json.ToString(new { app, oid = owner, sign, data = encdata, timestamp = now });
-            if (log.LogLevel <= Wlniao.Log.LogLevel.Information)
+            var apptoken = string.IsNullOrEmpty(app) || string.IsNullOrEmpty(token)
+                ? XCenterAppToken + ""
+                : Encryptor.Md5Encryptor16(app + ":" + token).ToLower();
+            if (string.IsNullOrEmpty(apptoken))
             {
-                log.Topic(app, "msgid:" + msgid + ", " + XCenterHost + path + "\n >>> " + reqStr);
+                rlt.message = "配置异常，请检查XCenterToken或XCenterAppToken是否配置";
             }
-            try
+            else
             {
-                var stream = cvt.ToStream(System.Text.Encoding.UTF8.GetBytes(reqStr));
-                var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback };
-                using (var client = new System.Net.Http.HttpClient(handler))
+                var now = Wlniao.XCore.NowUnix.ToString();
+                var utime = "";
+                var start = DateTime.Now;
+                var msgid = strUtil.CreateLongId();
+                var plainData = Wlniao.Json.ToString(data);
+                var encdata = Wlniao.Encryptor.SM4EncryptECBToHex(plainData, apptoken);
+                var sign = Wlniao.Encryptor.SM3Encrypt(owner + app + encdata + now + apptoken);
+                var resStr = "";
+                var reqStr = Wlniao.Json.ToString(new { app, oid = owner, sign, data = encdata, timestamp = now });
+                if (log.LogLevel <= Wlniao.Log.LogLevel.Information)
                 {
-                    var reqest = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, XCenterHost + path);
-                    reqest.Headers.Date = DateTime.Now;
-                    reqest.Content = new System.Net.Http.StreamContent(stream);
-                    reqest.Content.Headers.Add("Content-Type", "application/json");
-                    client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Wlniao/XCore");
-                    client.DefaultRequestHeaders.TryAddWithoutValidation("X-Wlniao-Trace", msgid);
-                    var respose = client.Send(reqest);
-                    resStr = respose.Content.ReadAsStringAsync().Result;
-                    if (respose.Headers.Contains("X-Wlniao-Trace"))
+                    log.Topic(app, "msgid:" + msgid + ", " + AuthifyHost + path + "\n >>> " + reqStr);
+                }
+                try
+                {
+                    var stream = cvt.ToStream(System.Text.Encoding.UTF8.GetBytes(reqStr));
+                    var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = XCore.ServerCertificateCustomValidationCallback };
+                    using (var client = new System.Net.Http.HttpClient(handler))
                     {
-                        rlt.traceid = respose.Headers.GetValues("X-Wlniao-Trace").FirstOrDefault();
-                    }
-                    if (respose.Headers.Contains("X-Wlniao-UseTime"))
-                    {
-                        utime = respose.Headers.GetValues("X-Wlniao-UseTime").FirstOrDefault();
+                        var reqest = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, AuthifyHost + path);
+                        reqest.Headers.Date = DateTime.Now;
+                        reqest.Content = new System.Net.Http.StreamContent(stream);
+                        reqest.Content.Headers.Add("Content-Type", "application/json");
+                        client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Wlniao/XCore");
+                        client.DefaultRequestHeaders.TryAddWithoutValidation("X-Wlniao-Trace", msgid);
+                        var respose = client.Send(reqest);
+                        resStr = respose.Content.ReadAsStringAsync().Result;
+                        if (respose.Headers.Contains("X-Wlniao-Trace"))
+                        {
+                            rlt.traceid = respose.Headers.GetValues("X-Wlniao-Trace").FirstOrDefault();
+                        }
+                        if (respose.Headers.Contains("X-Wlniao-UseTime"))
+                        {
+                            utime = respose.Headers.GetValues("X-Wlniao-UseTime").FirstOrDefault();
+                        }
                     }
                 }
-            }
-            catch { }
-            if (log.LogLevel <= Wlniao.Log.LogLevel.Information)
-            {
-                log.Topic(app, "msgid:" + msgid + ", usetime:" + DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms\n <<< " + resStr);
-            }
-            var logDebug = "msgid:" + msgid + ", authify:/" + path + ", usetime:" + utime + "\n >>> " + plainData;
-            try
-            {
-                var resObj = Json.ToObject<Wlniao.ApiResult<String>>(resStr);
-                if (resObj != null)
+                catch { }
+                if (log.LogLevel <= Wlniao.Log.LogLevel.Information)
                 {
-                    rlt.node = resObj.node;
-                    rlt.code = resObj.code;
-                    rlt.message = resObj.message;
-                    rlt.success = resObj.success;
-                    if (resObj.success)
+                    log.Topic(app, "msgid:" + msgid + ", usetime:" + DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms\n <<< " + resStr);
+                }
+                var logDebug = "msgid:" + msgid + ", authify:/" + path + ", usetime:" + utime + "\n >>> " + plainData;
+                try
+                {
+                    var resObj = Json.ToObject<Wlniao.ApiResult<String>>(resStr);
+                    if (resObj != null)
                     {
-                        var json = Wlniao.Encryptor.SM4DecryptECBFromHex(resObj.data, token);
-                        if (string.IsNullOrEmpty(json))
+                        rlt.node = resObj.node;
+                        rlt.code = resObj.code;
+                        rlt.message = resObj.message;
+                        rlt.success = resObj.success;
+                        if (resObj.success)
                         {
-                            logDebug += "\n <<< RESPONSE EMPTY";
+                            var json = Wlniao.Encryptor.SM4DecryptECBFromHex(resObj.data, apptoken);
+                            if (string.IsNullOrEmpty(json))
+                            {
+                                logDebug += "\n <<< RESPONSE EMPTY";
+                            }
+                            else
+                            {
+                                try
+                                {
+                                    if (typeof(T) == typeof(string))
+                                    {
+                                        rlt.data = (T)System.Convert.ChangeType(json, typeof(T));
+                                    }
+                                    else
+                                    {
+                                        rlt.data = Wlniao.Json.ToObject<T>(json);
+                                    }
+                                    logDebug += "\n <<< " + Wlniao.Json.ToString(rlt);
+                                }
+                                catch
+                                {
+                                    logDebug += "\n <<< " + json;
+                                }
+                            }
                         }
                         else
                         {
-                            try
-                            {
-                                if (typeof(T) == typeof(string))
-                                {
-                                    rlt.data = (T)System.Convert.ChangeType(json, typeof(T));
-                                }
-                                else
-                                {
-                                    rlt.data = Wlniao.Json.ToObject<T>(json);
-                                }
-                                logDebug += "\n <<< " + Wlniao.Json.ToString(rlt);
-                            }
-                            catch
-                            {
-                                logDebug += "\n <<< " + json;
-                            }
+                            logDebug += "\n <<< " + rlt.message;
                         }
                     }
                     else
                     {
-                        logDebug += "\n <<< " + rlt.message;
+                        rlt.message = "网络错误，返回异常";
                     }
                 }
-                else
+                catch (Exception ex)
                 {
-                    rlt.message = "网络错误，返回异常";
+                    logDebug += "\n <<< Exception" + ex.Message;
                 }
-            }
-            catch (Exception ex)
-            {
-                logDebug += "\n <<< Exception" + ex.Message;
-            }
 
-            log.Debug(logDebug);
+                log.Debug(logDebug);
+            }
             return rlt;
         }
         /// <summary>
@@ -627,6 +638,38 @@ namespace Wlniao.XCenter
             }
             catch { }
             return obj ?? new Dictionary<string, string>();
+        }
+
+        /// <summary>
+        /// 检查用户授权登录配置
+        /// </summary>
+        /// <param name="ticket"></param>
+        /// <returns></returns>
+        public Dictionary<String, Object> ApiCheckTicket(String ticket)
+        {
+            Dictionary<String, Object> obj = null;
+            try
+            {
+                if (string.IsNullOrEmpty(XCenterToken))
+                {
+                    var res = ApiData<Dictionary<String, Object>>("/api/check_ticket", new { app = app, ticket = ticket });
+                    if (res.success)
+                    {
+                        obj = res.data;
+                    }
+                }
+                else
+                {
+                    var json = Wlniao.Encryptor.SM4DecryptECBFromHex(ticket, XCenterToken);
+                    obj = string.IsNullOrEmpty(json) ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<String, Object>>(json);
+                }
+            }
+            catch { }
+            if (obj != null && obj.GetInt64("expire") > XCore.NowUnix)
+            {
+                return obj;
+            }
+            return new Dictionary<String, Object>();
         }
     }
 }

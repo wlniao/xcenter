@@ -25,6 +25,10 @@ namespace Wlniao.XCenter
         /// </summary>
         internal new EmiContext ctx = null;
         /// <summary>
+        /// EMI主程序地址
+        /// </summary>
+        private String emihost = "";
+        /// <summary>
         /// 无权限提示消息
         /// </summary>
         private String nopermissionMessage = "";
@@ -34,9 +38,21 @@ namespace Wlniao.XCenter
         /// <param name="context"></param>
         public override void OnActionExecuted(ActionExecutedContext context)
         {
-            if (ctx != null && string.IsNullOrEmpty(ViewBag.eHost))
+            if (ctx != null)
             {
-                ViewBag.eHost = ctx?.EmiHost;
+                var ehost = string.IsNullOrEmpty(emihost) ? ctx?.EmiHost : (ctx.https ? "https://" : "//") + emihost;
+                if (string.IsNullOrEmpty(ViewBag.eHost))
+                {
+                    ViewBag.eHost = ehost;
+                }
+                if (string.IsNullOrEmpty(ViewBag.EmiHost))
+                {
+                    ViewBag.EmiHost = ehost;
+                }
+                if (string.IsNullOrEmpty(ViewBag.CdnHost))
+                {
+                    ViewBag.CdnHost = ctx?.CdnPrefix;
+                }
             }
             base.OnActionExecuted(context);
         }
@@ -53,6 +69,7 @@ namespace Wlniao.XCenter
                 return Json(new { success = true, ctx.domain, ticket = xsession.BuildTicket() });
             });
         }
+
         /// <summary>
         /// 检查系统使用授权
         /// </summary>
@@ -62,20 +79,32 @@ namespace Wlniao.XCenter
         [NonAction]
         public IActionResult CheckAuth(Func<EmiContext, IActionResult> func, Func<IActionResult> fail = null)
         {
-            var ehost = GetCookies("ehost");
+            emihost = GetCookies("ehost");
             if (Request.Query.Keys.Contains("ehost"))
             {
-                ehost = GetRequestNoSecurity("ehost");
-                Response.Cookies.Append("ehost", ehost, IsHttps ? new CookieOptions { Secure = true, SameSite = SameSiteMode.None } : new CookieOptions { });
+                emihost = GetRequestNoSecurity("ehost");
+                Response.Cookies.Append("ehost", emihost, IsHttps ? new CookieOptions { Secure = true, SameSite = SameSiteMode.None } : new CookieOptions { });
             }
-            else if (string.IsNullOrEmpty(ehost))
+            else if (string.IsNullOrEmpty(emihost))
             {
-                ehost = HeaderRequest("x-domain", EmiContext.XCenterDomain);
+                emihost = HeaderRequest("x-domain", EmiContext.XCenterDomain);
             }
             if (fail == null)
             {
                 fail = new Func<IActionResult>(() =>
                 {
+                    if (string.IsNullOrEmpty(errorMsg))
+                    {
+                        // 显示基础授权流程中的错误提示
+                        if (base.ctx != null && !string.IsNullOrEmpty(base.ctx.message))
+                        {
+                            errorMsg = base.ctx.message;
+                        }
+                        else if (ctx != null && !string.IsNullOrEmpty(ctx.message))
+                        {
+                            errorMsg = ctx.message;
+                        }
+                    }
                     Response.Headers.TryAdd("Access-Control-Expose-Headers", new Microsoft.Extensions.Primitives.StringValues("*"));
                     Response.Headers.TryAdd("Authify-State", new Microsoft.Extensions.Primitives.StringValues("false"));
                     if (Request.Method == "POST" || (Request.Query != null && Request.Query.ContainsKey("do")))
@@ -102,7 +131,7 @@ namespace Wlniao.XCenter
                     errorMsg = ctx.message;
                     return fail.Invoke();
                 }
-            }, fail, ehost);
+            }, fail, emihost);
         }
 
         /// <summary>
@@ -118,12 +147,26 @@ namespace Wlniao.XCenter
             {
                 fail = new Func<IActionResult>(() =>
                 {
-                    errorTitle = "请先登录";
-                    Response.Headers.TryAdd("Access-Control-Expose-Headers", new Microsoft.Extensions.Primitives.StringValues("*"));
-                    Response.Headers.TryAdd("Authify-State", new Microsoft.Extensions.Primitives.StringValues("false"));
+                    errorTitle = "用户身份校验异常";
+                    if (string.IsNullOrEmpty(errorMsg))
+                    {
+                        // 显示基础授权流程中的错误提示
+                        if (base.ctx != null && !string.IsNullOrEmpty(base.ctx.message))
+                        {
+                            errorMsg = base.ctx.message;
+                        }
+                        else if (ctx != null && !string.IsNullOrEmpty(ctx.message))
+                        {
+                            errorMsg = ctx.message;
+                        }
+                    }
+                    if (string.IsNullOrEmpty(errorMsg))
+                    {
+                        errorMsg = "暂未登录或已失效，请登录";
+                    }
                     if (Request.Method == "POST" || (Request.Query != null && Request.Query.ContainsKey("do")))
                     {
-                        var err = new ApiResult<string> { message = string.IsNullOrEmpty(errorMsg) ? "暂未登录或已失效，请登录" : errorMsg };
+                        var err = new ApiResult<string> { message = errorMsg };
                         errorMsg = "";
                         return OutputSerialize(err);
                     }
@@ -131,7 +174,7 @@ namespace Wlniao.XCenter
                     {
                         var errorPage = new ContentResult();
                         errorPage.ContentType = "text/html;charset=utf-8";
-                        errorPage.Content = errorHtml.Replace("{{errorMsg}}", "暂未登录或已失效，请登录").Replace("{{errorTitle}}", errorTitle).Replace("{{errorIcon}}", errorIcon);
+                        errorPage.Content = errorHtml.Replace("{{errorMsg}}", errorMsg).Replace("{{errorTitle}}", errorTitle).Replace("{{errorIcon}}", errorIcon);
                         errorMsg = "";
                         return errorPage;
                     }
@@ -156,11 +199,12 @@ namespace Wlniao.XCenter
                 }
                 else
                 {
+                    Response.Headers.TryAdd("Access-Control-Expose-Headers", new Microsoft.Extensions.Primitives.StringValues("*"));
+                    Response.Headers.TryAdd("Authify-State", new Microsoft.Extensions.Primitives.StringValues("false"));
                     return fail.Invoke();
                 }
             });
         }
-
 
         /// <summary>
         /// 返回无权限提示
@@ -187,6 +231,7 @@ namespace Wlniao.XCenter
                 return errorPage;
             }
         }
+
         /// <summary>
         /// 
         /// </summary>
@@ -228,6 +273,7 @@ namespace Wlniao.XCenter
             }
             return fail?.Invoke();
         }
+
         /// <summary>
         /// 
         /// </summary>
