@@ -155,7 +155,7 @@ namespace Wlniao.XCenter
                 }
                 ctx = Context.Load(host);
             }
-            if (ctx == null || string.IsNullOrEmpty(ctx.owner) || string.IsNullOrEmpty(ctx.token) || !string.IsNullOrEmpty(ctx.message) || (string.IsNullOrEmpty(ctx.app) && string.IsNullOrEmpty(ctx.domain)))
+            if (ctx == null || string.IsNullOrEmpty(ctx.owner) || !string.IsNullOrEmpty(ctx.message) || (string.IsNullOrEmpty(ctx.app) && string.IsNullOrEmpty(ctx.domain)))
             {
                 return new XSession(ctx);
             }
@@ -325,6 +325,10 @@ namespace Wlniao.XCenter
                     tmp.data = Encryptor.SM4EncryptECBToHex(json, this.sm4key, true);
                 }
                 output = JsonSerializer.Serialize<ApiResult<String>>(tmp, option);
+            }
+            if (result != null && !string.IsNullOrEmpty(result.debuger))
+            {
+                DebugMessage(result.debuger);
             }
             return JsonStr(output);
         }
