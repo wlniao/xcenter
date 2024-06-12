@@ -3,11 +3,11 @@
   <PropertyGroup>
     <Authors>XieChaoyi</Authors>
     <Nullable>enable</Nullable>
-    <Version>8.0.24-beta2</Version>
+    <Version>8.0.35-beta1</Version>
     <TargetFramework>net8.0</TargetFramework>
     <PackageId>Wlniao.XCenter</PackageId>
     <PackageTags>Wlniao;XCore;CoreCLR;XServer</PackageTags>
-    <Description>Wlniao XCore.AspNetCore for CoreCLR Framework</Description>
+    <Description>Wlniao XCenter for CoreCLR Framework</Description>
     <AssemblyName>Wlniao.XCenter</AssemblyName>
     <Copyright>Copyright 2022 XieChaoyi</Copyright>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
@@ -29,8 +29,8 @@
   </PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Wlniao.AspNetCore" Version="8.0.16" />
-		<PackageReference Include="Wlniao.XCore" Version="8.0.16-beta3" />
+		<PackageReference Include="Wlniao.AspNetCore" Version="8.0.23" />
+		<PackageReference Include="Wlniao.XCore" Version="8.0.18" />
 	</ItemGroup>
 
 	<ItemGroup>

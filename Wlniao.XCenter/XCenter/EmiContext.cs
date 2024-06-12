@@ -18,7 +18,6 @@ using System.Text.Unicode;
 using Newtonsoft.Json.Linq;
 using Wlniao.Serialization;
 using System.Text.Json.Serialization;
-using Microsoft.OpenApi.Extensions;
 
 namespace Wlniao.XCenter
 {
@@ -130,6 +129,7 @@ namespace Wlniao.XCenter
                     name = ctx.name,
                     brand = ctx.brand,
                     owner = ctx.owner,
+                    token = string.IsNullOrEmpty(ctx.token) ? Context.XCenterToken : ctx.token,
                     domain = ctx.domain,
                     message = ctx.message,
                     register = DateTime.MinValue,

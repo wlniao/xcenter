@@ -51,12 +51,12 @@ namespace Wlniao.XCenter
         /// <summary>
         /// 
         /// </summary>
-        public static string XCenterApp = Wlniao.Config.GetSetting("XCenterApp", XCore.WebNode);
-        internal static string XCenterAppToken = Wlniao.Config.GetConfigs("XCenterAppToken");
-        internal static string XCenterName = Wlniao.Config.GetConfigs("XCenterName");
-        internal static string XCenterOwner = Wlniao.Config.GetSetting("XCenterOwner");
+        public static string XCenterApp = Wlniao.Config.GetSetting("XCenterApp");
         internal static string XCenterToken = Wlniao.Config.GetSetting("XCenterToken");
-        internal static string XCenterBrand = Wlniao.Config.GetConfigs("XCenterBrand");
+        internal static string XCenterAppToken = Wlniao.Config.GetSetting("XCenterAppToken");
+        internal static string XCenterOwner = string.IsNullOrEmpty(XCenterToken) && string.IsNullOrEmpty(XCenterAppToken) ? Wlniao.Config.GetConfigs("XCenterOwner") : Wlniao.Config.GetSetting("XCenterOwner");
+        internal static string XCenterName = Wlniao.Config.GetSetting("XCenterName");
+        internal static string XCenterBrand = Wlniao.Config.GetSetting("XCenterBrand");
         internal static string XCenterDomain = Wlniao.Config.GetSetting("XCenterDomain").ToLower().Replace("https://", "").Replace("http://", "").Trim('/');
         private static string _AuthifyHost = null;
         private static string _XCenterSm4Key = null;
@@ -72,7 +72,7 @@ namespace Wlniao.XCenter
             {
                 if (_AuthifyHost == null)
                 {
-                    _AuthifyHost = Wlniao.Config.GetConfigs("AuthifyHost", "https://authify.cn");
+                    _AuthifyHost = Wlniao.Config.GetSetting("AuthifyHost", "https://authify.cn");
                 }
                 return _AuthifyHost;
             }
@@ -86,7 +86,7 @@ namespace Wlniao.XCenter
             {
                 if (_XCenterSm4Key == null)
                 {
-                    _XCenterSm4Key = Wlniao.Config.GetConfigs("XCenterSm4Key");
+                    _XCenterSm4Key = Wlniao.Config.GetSetting("XCenterSm4Key");
                 }
                 return _XCenterSm4Key;
             }
@@ -159,7 +159,7 @@ namespace Wlniao.XCenter
             var ctx = new Context { owner = ownerId.ToString(), token = XCenterToken, app = XCenterApp };
             try
             {
-                var res = AppData<Dictionary<string, object>>("/app/getapp_byowner", new { owner = ctx.owner, app = XCenterApp });
+                var res = AppData<Dictionary<string, object>>("/app/getapp_byowner", new { owner = ctx.owner, app = ctx.app });
                 if (res.success)
                 {
                     ctx.app = res.data.GetString("app");
@@ -206,54 +206,58 @@ namespace Wlniao.XCenter
             {
                 return new Context { message = "当前域名无效，请重新指定" };
             }
-            else if (string.IsNullOrEmpty(XCenterApp) || string.IsNullOrEmpty(XCenterOwner) || XCenterOwner.Length != 9 || (string.IsNullOrEmpty(XCenterToken) && string.IsNullOrEmpty(XCenterAppToken)))
+            else if (string.IsNullOrEmpty(XCenterOwner) || XCenterOwner.Length != 9 || (string.IsNullOrEmpty(XCenterToken) && string.IsNullOrEmpty(XCenterAppToken)) || (string.IsNullOrEmpty(XCenterApp) && string.IsNullOrEmpty(XCenterCertSn)))
             {
-                //需要使用公钥从服务器上加载应用信息
-                var ctx = new Context { domain = domain, token = XCenterToken, app = XCenterApp };
-                try
+                var ctx = Wlniao.Cache.Get<Context>("ctx_" + domain);
+                if (ctx == null || string.IsNullOrEmpty(ctx.app))
                 {
-                    if (string.IsNullOrEmpty(XCenterCertSn) || XCenterPublicKey == null || XCenterPublicKey.Length < 20)
+                    //未缓存时，需要使用公钥从服务器上加载应用信息
+                    ctx = new Context { domain = domain, token = XCenterToken, app = XCenterApp };
+                    try
                     {
-                        ctx.message = "程序配置错误，请检查XCenter相关配置";
-                        log.Error("XCenterApp/XCenterOwner/XCenterAppToken 或 XCenterCertSn/XCenterPublicKey 至少需要配置一项");
-                    }
-                    else
-                    {
-                        var res = AppData<Dictionary<string, object>>("/app/getapp_bydomain", new { domain = ctx.domain, app = XCenterApp });
-                        if (res.success)
+                        if (string.IsNullOrEmpty(XCenterCertSn) || XCenterPublicKey == null || XCenterPublicKey.Length < 20)
                         {
-                            ctx.app = res.data.GetString("app");
-                            ctx.name = res.data.GetString("name");
-                            ctx.brand = res.data.GetString("brand");
-                            ctx.owner = res.data.GetString("owner");
-                            if (string.IsNullOrEmpty(ctx.app))
-                            {
-                                ctx.app = XCenterApp;
-                            }
-                            try
-                            {
-                                if (string.IsNullOrEmpty(ctx.token) && XCenterPrivkey.Length > 0)
-                                {
-                                    //尝试通过私钥还原XCenter分发的应用密钥（Saas多租户模式）
-                                    var sm2token = Wlniao.Encryptor.SM2DecryptByPrivateKey(Wlniao.Crypto.Helper.Decode(res.data.GetString("sm2token")), XCenterPrivkey);
-                                    if (!string.IsNullOrEmpty(sm2token))
-                                    {
-                                        ctx.token = sm2token;
-                                    }
-                                    Wlniao.Cache.Set("ctx_" + ctx.domain, ctx, 300);
-                                }
-                            }
-                            catch { }
+                            ctx.message = "程序配置错误，请检查XCenter相关配置";
+                            log.Error("XCenterApp/XCenterOwner/XCenterAppToken 或 XCenterCertSn/XCenterPublicKey 至少需要配置一项");
                         }
                         else
                         {
-                            ctx.message = res.message;
+                            var res = AppData<Dictionary<string, object>>("/app/getapp_bydomain", new { domain = ctx.domain, app = ctx.app });
+                            if (res.success)
+                            {
+                                ctx.app = res.data.GetString("app", ctx.app);
+                                ctx.name = res.data.GetString("name");
+                                ctx.brand = res.data.GetString("brand");
+                                ctx.owner = res.data.GetString("owner");
+                                try
+                                {
+                                    if (string.IsNullOrEmpty(ctx.token) && XCenterPrivkey.Length > 0)
+                                    {
+                                        //尝试通过私钥还原XCenter分发的应用密钥（Saas多租户模式）
+                                        var tokentmp = res.data.GetString("sm2token");
+                                        var sm2token = Wlniao.Encryptor.SM2DecryptByPrivateKey(Wlniao.Crypto.Helper.Decode(tokentmp), XCenterPrivkey);
+                                        if (!string.IsNullOrEmpty(sm2token))
+                                        {
+                                            ctx.token = sm2token;
+                                        }
+                                    }
+                                }
+                                catch
+                                {
+                                    ctx.message = "请检查“XCenterPrivkey”是否正确";
+                                }
+                                Wlniao.Cache.Set("ctx_" + ctx.domain, ctx, 300);
+                            }
+                            else
+                            {
+                                ctx.message = res.message;
+                            }
                         }
                     }
-                }
-                catch (Exception ex)
-                {
-                    ctx.message = "XApp初始化异常:" + ex.Message;
+                    catch (Exception ex)
+                    {
+                        ctx.message = "XApp初始化异常:" + ex.Message;
+                    }
                 }
                 return ctx;
             }
@@ -261,7 +265,7 @@ namespace Wlniao.XCenter
             {
                 return new Context
                 {
-                    app = XCenterApp,
+                    app = string.IsNullOrEmpty(XCenterApp) ? XCore.WebNode : XCenterApp,
                     name = XCenterName,
                     brand = XCenterBrand,
                     owner = XCenterOwner,
@@ -301,10 +305,7 @@ namespace Wlniao.XCenter
             var sign = Wlniao.Encryptor.SM3Encrypt(encdata + now + token);
             var resStr = "";
             var reqStr = Wlniao.Json.ToString(new { sn = XCenterCertSn, token = sm2token, timestamp = now, data = encdata, sign });
-            if (log.LogLevel <= Wlniao.Log.LogLevel.Information)
-            {
-                log.Topic("authify", "msgid:" + msgid + ", " + AuthifyHost + path + "\n >>> " + reqStr);
-            }
+            log.Origin("authify", "msgid:" + msgid + ", " + AuthifyHost + path + "\n >>> " + reqStr);
             try
             {
                 var stream = cvt.ToStream(System.Text.Encoding.UTF8.GetBytes(reqStr));
@@ -328,10 +329,7 @@ namespace Wlniao.XCenter
                         utime = respose.Headers.GetValues("X-Wlniao-UseTime").FirstOrDefault();
                     }
                 }
-                if (log.LogLevel <= Wlniao.Log.LogLevel.Information)
-                {
-                    log.Topic("authify", "msgid:" + msgid + ", usetime:" + DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms\n <<< " + resStr);
-                }
+                log.Origin("authify", "msgid:" + msgid + ", usetime:" + DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms\n <<< " + resStr);
             }
             catch { }
             var logs = "msgid:" + msgid + ", authify:/" + path + ", usetime:" + utime + "\n >>> " + plainData;
@@ -416,7 +414,7 @@ namespace Wlniao.XCenter
             {
                 logs += "\n <<< Exception" + ex.Message;
             }
-            log.Debug(logs);
+            log.Info(logs);
             return rlt;
         }
         /// <summary>
@@ -447,10 +445,7 @@ namespace Wlniao.XCenter
                 var sign = Wlniao.Encryptor.SM3Encrypt(owner + app + encdata + now + apptoken);
                 var resStr = "";
                 var reqStr = Wlniao.Json.ToString(new { app, oid = owner, sign, data = encdata, timestamp = now });
-                if (log.LogLevel <= Wlniao.Log.LogLevel.Information)
-                {
-                    log.Topic(app, "msgid:" + msgid + ", " + AuthifyHost + path + "\n >>> " + reqStr);
-                }
+                log.Origin(app, "msgid:" + msgid + ", " + AuthifyHost + path + "\n >>> " + reqStr);
                 try
                 {
                     var stream = cvt.ToStream(System.Text.Encoding.UTF8.GetBytes(reqStr));
@@ -476,10 +471,7 @@ namespace Wlniao.XCenter
                     }
                 }
                 catch { }
-                if (log.LogLevel <= Wlniao.Log.LogLevel.Information)
-                {
-                    log.Topic(app, "msgid:" + msgid + ", usetime:" + DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms\n <<< " + resStr);
-                }
+                log.Origin(app, "msgid:" + msgid + ", usetime:" + DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms\n <<< " + resStr);
                 var logDebug = "msgid:" + msgid + ", authify:/" + path + ", usetime:" + utime + "\n >>> " + plainData;
                 try
                 {
@@ -532,7 +524,7 @@ namespace Wlniao.XCenter
                     logDebug += "\n <<< Exception" + ex.Message;
                 }
 
-                log.Debug(logDebug);
+                log.Info(logDebug);
             }
             return rlt;
         }
@@ -558,22 +550,21 @@ namespace Wlniao.XCenter
             return "";
         }
         /// <summary>
-        /// 获取网点在机构内部编码
+        /// 获取租户名称
         /// </summary>
-        /// <param name="point"></param>
-        /// <param name="message"></param>
+        /// <param name="owner"></param>
         /// <returns></returns>
-        public String ApiOrganCode(String point, ref String message)
+        public String ApiOwnerName(String owner = null)
         {
             var val = "";
-            if (!string.IsNullOrEmpty(point))
+            if (!string.IsNullOrEmpty(owner))
             {
-                val = Wlniao.Caching.InMemory.Get("pointcode_" + point);
-                var res = ApiData<String>("/api/get_pointcode", new { id = point, app = app });
+                val = Wlniao.Caching.InMemory.Get("ownername_" + owner);
+                var res = ApiData<String>("/api/get_ownername", new { owner = owner });
                 if (res.success)
                 {
                     val = res.data;
-                    Wlniao.Caching.InMemory.Set("pointcode_" + point, res.data, 600);
+                    Wlniao.Caching.InMemory.Set("ownername_" + owner, res.data, 600);
                 }
                 else if (res.code == "999")
                 {
@@ -582,6 +573,7 @@ namespace Wlniao.XCenter
             }
             return val;
         }
+
         /// <summary>
         /// 获取网点名称
         /// </summary>
@@ -606,6 +598,33 @@ namespace Wlniao.XCenter
             }
             return val;
         }
+
+        /// <summary>
+        /// 获取网点在机构内部编码
+        /// </summary>
+        /// <param name="point"></param>
+        /// <param name="message"></param>
+        /// <returns></returns>
+        public String ApiOrganCode(String point, ref String message)
+        {
+            var val = "";
+            if (!string.IsNullOrEmpty(point))
+            {
+                val = Wlniao.Caching.InMemory.Get("pointcode_" + point);
+                var res = ApiData<String>("/api/get_pointcode", new { id = point, app = app });
+                if (res.success)
+                {
+                    val = res.data;
+                    Wlniao.Caching.InMemory.Set("pointcode_" + point, res.data, 600);
+                }
+                else if (res.code == "999")
+                {
+                    message = res.message;
+                }
+            }
+            return val;
+        }
+
         /// <summary>
         /// 获取应用参数配置
         /// </summary>

@@ -21,7 +21,7 @@ namespace Wlniao.XServer
         /// <summary>
         /// 默认返回对象
         /// </summary>
-        protected ApiResult<Object> result = new() { node = XCore.WebNode, message = "未知错误" };
+        protected ApiResult<Object> result = new() { node = XCore.WebNode, message = "" };
         /// <summary>
         /// 执行请求校验
         /// </summary>
@@ -127,7 +127,6 @@ namespace Wlniao.XServer
             result.code = "0";
             result.data = obj;
             result.success = true;
-            result.message = "success";
             var txt = string.Empty;
             if (obj == null)
             {
@@ -147,7 +146,7 @@ namespace Wlniao.XServer
             dic.Add("tips", result.tips);
             dic.Add("data", Encryptor.SM4EncryptECBToHex(txt, token));
             dic.Add("success", result.success);
-            dic.Add("message", result.message);
+            dic.Add("message", string.IsNullOrEmpty(result.message) ? (result.success ? "success" : "unkown error") : result.message);
             return Json(dic);
         }
         /// <summary>
@@ -160,14 +159,13 @@ namespace Wlniao.XServer
         {
             result.code = "0";
             result.success = true;
-            result.message = "success";
             var dic = new Dictionary<string, object>();
             dic.Add("node", result.node);
             dic.Add("code", result.code);
             dic.Add("tips", result.tips);
             dic.Add("data", Encryptor.SM4EncryptECBToHex(str, token));
             dic.Add("success", result.success);
-            dic.Add("message", result.message);
+            dic.Add("message", string.IsNullOrEmpty(result.message) ? (result.success ? "success" : "unkown error") : result.message);
             return Json(dic);
         }
 
@@ -201,7 +199,7 @@ namespace Wlniao.XServer
             dic.Add("tips", result.tips);
             dic.Add("data", Encryptor.SM4EncryptECBToHex(txt, token));
             dic.Add("success", result.success);
-            dic.Add("message", result.message);
+            dic.Add("message", string.IsNullOrEmpty(result.message) ? (result.success ? "success" : "unkown error") : result.message);
             return Json(dic);
         }
 
