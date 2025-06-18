@@ -216,10 +216,10 @@ namespace Wlniao.XCenter
                     ctx = new Context { domain = domain, token = XCenterToken, app = XCenterApp };
                     try
                     {
-                        if (string.IsNullOrEmpty(XCenterCertSn) || XCenterPublicKey == null || XCenterPublicKey.Length < 20)
+                        if (string.IsNullOrEmpty(XCenterCertSn) || XCenterPrivkey == null || XCenterPrivkey.Length < 20 || XCenterPublicKey == null || XCenterPublicKey.Length < 20)
                         {
                             ctx.message = "程序配置错误，请检查XCenter相关配置";
-                            Log.Loger.Error("XCenterApp/XCenterOwner/XCenterAppToken 或 XCenterCertSn/XCenterPublicKey 至少需要配置一项");
+                            Log.Loger.Error("XCenterApp/XCenterOwner/XCenterAppToken 或 XCenterCertSn/XCenterPrivkey/XCenterPublicKey 至少需要配置一项");
                         }
                         else
                         {
@@ -294,7 +294,7 @@ namespace Wlniao.XCenter
             {
                 return new ApiResult<T> { message = "参数“XCenterPublicKey”未配置，请先配置" };
             }
-            var now = XCore.NowUnix.ToString();
+            var now = DateTools.GetUnix();
             var rlt = new Wlniao.ApiResult<T>();
             var utime = "";
             var msgid = strUtil.CreateLongId();
@@ -305,7 +305,7 @@ namespace Wlniao.XCenter
             var sign = Wlniao.Encryptor.SM3Encrypt(encdata + now + token);
             var resStr = "";
             var reqStr = Wlniao.Json.ToString(new { sn = XCenterCertSn, token = sm2token, timestamp = now, data = encdata, sign });
-            Log.Loger.Topic("authify", $"msgid:{msgid}, authify:/{path}{Environment.NewLine} >>> {reqStr}", Log.LogLevel.Information, false);
+            Log.Loger.Topic("authify", $"msgid:{msgid},authify:/{path}{Environment.NewLine} >>> {reqStr}", Log.LogLevel.Information, false);
             var start = DateTime.Now;
             try
             {
@@ -334,12 +334,12 @@ namespace Wlniao.XCenter
                 {
                     utime = DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms";
                 }
-                Log.Loger.Topic("authify", $"msgid:{msgid}, authify:/{path}[{utime}]{Environment.NewLine} <<< {resStr}", Log.LogLevel.Information, false);
+                Log.Loger.Topic("authify", $"msgid:{msgid},authify:/{path}[{utime}]{Environment.NewLine} <<< {resStr}", Log.LogLevel.Information, false);
             }
             catch (Exception ex)
             {
                 utime = DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms";
-                Log.Loger.Topic("authify", $"msgid:{msgid}, authify:/{path}[{utime}]{Environment.NewLine} <<< 请确认接口访问是否正常： => {ex.Message}", Wlniao.Log.LogLevel.Error, true);
+                Log.Loger.Topic("authify", $"msgid:{msgid},authify:/{path}[{utime}]{Environment.NewLine} <<< 请确认接口访问是否正常： => {ex.Message}", Wlniao.Log.LogLevel.Error, true);
             }
             var logs = $"msgid:{msgid}, authify:/{path}[{utime}]{Environment.NewLine} >>> {plainData}";
             try
@@ -383,39 +383,6 @@ namespace Wlniao.XCenter
                         rlt.code = "105";
                         rlt.message = "远端暂无返回内容";
                     }
-
-                    //if (resObj.success)
-                    //{
-                    //    var json = Wlniao.Encryptor.SM4DecryptECBFromHex(resObj.data, token);
-                    //    if (string.IsNullOrEmpty(json))
-                    //    {
-                    //        logDebug += "\n <<< RESPONSE EMPTY";
-                    //    }
-                    //    else
-                    //    {
-                    //        try
-                    //        {
-                    //            if (typeof(T) == typeof(string))
-                    //            {
-                    //                rlt.data = (T)System.Convert.ChangeType(json, typeof(T));
-                    //            }
-                    //            else
-                    //            {
-                    //                rlt.data = Wlniao.Json.ToObject<T>(json);
-                    //            }
-                    //            logDebug += "\n <<< " + Wlniao.Json.ToString(rlt);
-                    //        }
-                    //        catch
-                    //        {
-                    //            logDebug += "\n <<< " + json;
-                    //        }
-                    //    }
-                    //}
-                    //else
-                    //{
-                    //    logDebug += "\n <<< " + rlt.message;
-                    //}
-
                     logs += "\r\n <<< {\"success\":" + rlt.success.ToString().ToLower() + ",\"message\":\"" + rlt.message + "\",\"code\":\"" + rlt.code + "\",\"data\":" + (string.IsNullOrEmpty(plaintext) ? "\"\"" : plaintext) + "}";
                 }
             }
@@ -446,7 +413,7 @@ namespace Wlniao.XCenter
             }
             else
             {
-                var now = Wlniao.XCore.NowUnix.ToString();
+                var now = DateTools.GetUnix();
                 var utime = "";
                 var start = DateTime.Now;
                 var msgid = strUtil.CreateLongId();
@@ -455,7 +422,7 @@ namespace Wlniao.XCenter
                 var sign = Wlniao.Encryptor.SM3Encrypt(owner + app + encdata + now + apptoken);
                 var resStr = "";
                 var reqStr = Wlniao.Json.ToString(new { app, oid = owner, sign, data = encdata, timestamp = now });
-                Loger.Topic(app, $"msgid:{msgid}, authify:/{path}{Environment.NewLine} >>> {reqStr}", Log.LogLevel.Information, false);
+                Loger.Topic(app, $"msgid:{msgid},authify:/{path}{Environment.NewLine} >>> {reqStr}", Log.LogLevel.Information, false);
                 try
                 {
                     var stream = cvt.ToStream(System.Text.Encoding.UTF8.GetBytes(reqStr));
@@ -483,14 +450,14 @@ namespace Wlniao.XCenter
                     {
                         utime = DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms";
                     }
-                    Loger.Topic(app, $"msgid:{msgid}, authify:/{path}[{utime}]{Environment.NewLine} <<< {resStr}", Log.LogLevel.Information, false);
+                    Loger.Topic(app, $"msgid:{msgid},authify:/{path}[{utime}]{Environment.NewLine} <<< {resStr}", Log.LogLevel.Information, false);
                 }
                 catch (Exception ex)
                 {
                     utime = DateTime.Now.Subtract(start).TotalMilliseconds.ToString("F2") + "ms";
-                    Loger.Topic(app, $"msgid:{msgid}, authify:/{path}[{utime}]{Environment.NewLine} <<< 请确认接口访问是否正常： => {ex.Message}", Wlniao.Log.LogLevel.Error, true);
+                    Loger.Topic(app, $"msgid:{msgid},authify:/{path}[{utime}]{Environment.NewLine} <<< 请确认接口访问是否正常： => {ex.Message}", Wlniao.Log.LogLevel.Error, true);
                 }
-                var logs = $"msgid:{msgid}, authify:/{path}[{utime}]{Environment.NewLine} >>> {plainData}";
+                var logs = $"msgid:{msgid},authify:/{path}[{utime}]{Environment.NewLine} >>> {plainData}";
                 try
                 {
                     var resObj = Json.ToObject<Wlniao.ApiResult<String>>(resStr);
@@ -703,7 +670,7 @@ namespace Wlniao.XCenter
                 }
             }
             catch { }
-            if (obj != null && obj.GetInt64("expire") > XCore.NowUnix)
+            if (obj != null && obj.GetInt64("expire") > DateTools.GetUnix())
             {
                 return obj;
             }

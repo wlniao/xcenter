@@ -20,15 +20,19 @@ namespace Wlniao.XCenter
         /// <summary>
         /// 主平台接口访问工具
         /// </summary>
-        internal Context ctx = null;
+        protected Context ctx = null;
         /// <summary>
         /// 主平台登录会话状态
         /// </summary>
-        internal XSession xsession = null;
+        protected XSession xsession = null;
         /// <summary>
         /// 会话加密密钥
         /// </summary>
         internal String sm4key = null;
+        /// <summary>
+        /// 会话加密是否初始化完成
+        /// </summary>
+        private bool sm4ready = false;
 
 
         /// <summary>
@@ -119,7 +123,7 @@ namespace Wlniao.XCenter
                     {
                         errorMsg = "authorization is missing";
                     }
-                    else if (xsession.ExpireTime < XCore.NowUnix && !string.IsNullOrEmpty(xsession.UserSid))
+                    else if (xsession.ExpireTime < DateTools.GetUnix() && !string.IsNullOrEmpty(xsession.UserSid))
                     {
                         errorMsg = "authorization is expire";
                     }
@@ -192,6 +196,7 @@ namespace Wlniao.XCenter
             if (!string.IsNullOrEmpty(sm4key))
             {
                 this.sm4key = sm4key;
+                this.sm4ready = true;
             }
             try
             {
@@ -219,9 +224,24 @@ namespace Wlniao.XCenter
             else if (string.IsNullOrEmpty(this.sm4key))
             {
                 var sm2token = HeaderRequest("sm2token");
-                if (!string.IsNullOrEmpty(sm2token) && Context.XCenterPrivkey != null)
+                if (!string.IsNullOrEmpty(sm2token))
                 {
-                    this.sm4key = Wlniao.Encryptor.SM2DecryptByPrivateKey(Crypto.Helper.Decode(sm2token), Context.XCenterPrivkey);
+                    try
+                    {
+                        if (Context.XCenterPrivkey == null || Context.XCenterPrivkey.Length == 0)
+                        {
+                            DebugMessage("Server privkey not config!!");
+                        }
+                        else
+                        {
+                            this.sm4key = Wlniao.Encryptor.SM2DecryptByPrivateKey(Crypto.Helper.Decode(sm2token), Context.XCenterPrivkey);
+                            this.sm4ready = true;
+                        }
+                    }
+                    catch
+                    {
+                        DebugMessage("Request sm2token decrypt faild!!");
+                    }
                 }
             }
             if (!string.IsNullOrEmpty(this.sm4key))
@@ -235,10 +255,7 @@ namespace Wlniao.XCenter
             }
             try
             {
-                var obj = JsonSerializer.Deserialize<Dictionary<String, Object>>(input, new JsonSerializerOptions
-                {
-                    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
-                });
+                var obj = Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<String, Object>>(input);
                 if (obj != null)
                 {
                     foreach (var kv in obj)
@@ -262,6 +279,7 @@ namespace Wlniao.XCenter
             if (!string.IsNullOrEmpty(sm4key))
             {
                 this.sm4key = sm4key;
+                this.sm4ready = true;
             }
             var input = GetPostString();
             if (string.IsNullOrEmpty(input))
@@ -273,7 +291,22 @@ namespace Wlniao.XCenter
                 var sm2token = HeaderRequest("sm2token");
                 if (!string.IsNullOrEmpty(sm2token) && Context.XCenterPrivkey != null)
                 {
-                    this.sm4key = Wlniao.Encryptor.SM2DecryptByPrivateKey(Crypto.Helper.Decode(sm2token), Context.XCenterPrivkey);
+                    try
+                    {
+                        if (Context.XCenterPrivkey == null || Context.XCenterPrivkey.Length == 0)
+                        {
+                            DebugMessage("Server privkey not config!!");
+                        }
+                        else
+                        {
+                            this.sm4key = Wlniao.Encryptor.SM2DecryptByPrivateKey(Crypto.Helper.Decode(sm2token), Context.XCenterPrivkey);
+                            this.sm4ready = true;
+                        }
+                    }
+                    catch
+                    {
+                        DebugMessage("Request sm2token decrypt faild!!");
+                    }
                 }
             }
             if (!string.IsNullOrEmpty(this.sm4key))
@@ -285,10 +318,7 @@ namespace Wlniao.XCenter
                     throw new Exception("请求内容解密失败");
                 }
             }
-            return JsonSerializer.Deserialize<T>(input, new JsonSerializerOptions
-            {
-                Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
-            });
+            return Newtonsoft.Json.JsonConvert.DeserializeObject<T>(input);
         }
 
 
@@ -302,6 +332,106 @@ namespace Wlniao.XCenter
         {
             var output = "";
             var option = new JsonSerializerOptions { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
+            if (string.IsNullOrEmpty(this.sm4key) && !this.sm4ready)
+            {
+                var sm2token = HeaderRequest("sm2token");
+                if (!string.IsNullOrEmpty(sm2token))
+                {
+                    try
+                    {
+                        if (Context.XCenterPrivkey == null || Context.XCenterPrivkey.Length == 0)
+                        {
+                            DebugMessage("Server privkey not config!!");
+                        }
+                        else
+                        {
+                            this.sm4key = Wlniao.Encryptor.SM2DecryptByPrivateKey(Crypto.Helper.Decode(sm2token), Context.XCenterPrivkey);
+                            this.sm4ready = true;
+                        }
+                    }
+                    catch
+                    {
+                        DebugMessage("Request sm2token decrypt faild!!");
+                    }
+                }
+            }
+            if (string.IsNullOrEmpty(this.sm4key))
+            {
+                output = JsonSerializer.Serialize<ApiResult<T>>(result, option);
+            }
+            else
+            {
+                var tmp = new ApiResult<String>
+                {
+                    code = result.code,
+                    node = result.node,
+                    tips = result.tips,
+                    traceid = result.traceid,
+                    message = result.message,
+                    success = result.success,
+                };
+                if (result.data is string)
+                {
+                    tmp.data = Encryptor.SM4EncryptECBToHex(result.data.ToString(), this.sm4key, true);
+                }
+                else if (result.data != null)
+                {
+                    var json = JsonSerializer.Serialize<T>(result.data, option);
+                    tmp.data = Encryptor.SM4EncryptECBToHex(json, this.sm4key, true);
+                }
+                output = JsonSerializer.Serialize<ApiResult<String>>(tmp, option);
+            }
+            if (result != null && !string.IsNullOrEmpty(result.debuger))
+            {
+                DebugMessage(result.debuger);
+            }
+            return JsonStr(output);
+        }
+
+
+        /// <summary>
+        /// 输出内容序列化消息内容
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="result"></param>
+        /// <param name="message"></param>
+        /// <param name="code"></param>
+        /// <returns></returns>
+        [NonAction]
+        public IActionResult OutputMessage<T>(ApiResult<T> result, String message, String code = null)
+        {
+            result.tips = true;
+            result.message = message;
+            if (!string.IsNullOrEmpty(code))
+            {
+                result.code = code;
+            }
+
+            var output = "";
+            var option = new JsonSerializerOptions { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
+            if (string.IsNullOrEmpty(this.sm4key) && !this.sm4ready)
+            {
+                var sm2token = HeaderRequest("sm2token");
+                if (!string.IsNullOrEmpty(sm2token))
+                {
+                    try
+                    {
+                        if (Context.XCenterPrivkey == null || Context.XCenterPrivkey.Length == 0)
+                        {
+                            DebugMessage("Server privkey not config!!");
+                        }
+                        else
+                        {
+                            this.sm4key = Wlniao.Encryptor.SM2DecryptByPrivateKey(Crypto.Helper.Decode(sm2token), Context.XCenterPrivkey);
+                            this.sm4ready = true;
+                        }
+                    }
+                    catch
+                    {
+                        DebugMessage("Request sm2token decrypt faild!!");
+                    }
+                }
+            }
             if (string.IsNullOrEmpty(this.sm4key))
             {
                 output = JsonSerializer.Serialize<ApiResult<T>>(result, option);
